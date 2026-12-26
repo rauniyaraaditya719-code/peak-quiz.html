@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Peak Quiz</title>
+<meta name="claude:search" content="A mountain-climbing quiz game with Easy, Medium and Hard levels. Answer timed questions to climb to the summit, build streaks and use lifelines. Also known as a trivia or general knowledge quiz.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Figtree:wght@400;600&display=swap">
+<style>
+/* layout: one centred column; the mountain is the progress meter, question card below. Single night-sky look. */
+:root{color-scheme:dark;--sky:#101a3a;--sky2:#24346b;--panel:#1a2752;--line:#3a4c8c;--snow:#f3f6ff;--mute:#aab6e0;--sun:#ffc53d;--go:#3ddc97;--bad:#ff6b7a;
+--disp:"Bricolage Grotesque",system-ui,sans-serif;--body:"Figtree",system-ui,sans-serif}
+[hidden]{display:none!important}
+body{margin:0;background:var(--sky);color:var(--snow);font:16px/1.5 var(--body)}
+main{max-width:640px;margin:0 auto;padding-block:20px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2{font-family:var(--disp);margin:0;text-wrap:balance}
+h1{font-size:clamp(2.6rem,12vw,4.4rem);line-height:1;letter-spacing:-.02em}
+h2{font-size:1.35rem;line-height:1.3}
+p{margin:.5em 0;color:var(--mute)}
+button{font:600 1rem var(--body);color:var(--snow);background:var(--panel);border:2px solid var(--line);border-radius:12px;padding:12px 16px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--sun)}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+button:disabled{cursor:default;opacity:.45}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.between{justify-content:space-between}
+.stack{display:grid;gap:12px}
+.level{text-align:left;display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:16px;border-left-width:8px}
+.level b{font:800 1.4rem var(--disp)}.level span{color:var(--mute);font-weight:400}.level em{font-style:normal;color:var(--sun);grid-row:1;grid-column:2;text-align:right;align-self:center}
+#mountain{width:100%;display:block;border-radius:16px;background:linear-gradient(var(--sky),var(--sky2))}
+#climber{transition:transform .7s cubic-bezier(.3,1.4,.5,1)}
+.hud{font-variant-numeric:tabular-nums;font-weight:600;margin:10px 0 6px}
+#bar{height:10px;border-radius:9px;background:var(--panel);overflow:hidden}
+#fill{height:100%;background:var(--go)}
+#card{background:var(--panel);border-radius:16px;padding:18px;margin-top:12px}
+#cat{color:var(--sun);font-size:.85rem;font-weight:600}
+#answers{display:grid;gap:8px;margin-top:14px}
+#answers button{text-align:left;background:var(--sky)}
+#answers button.right{background:var(--go);border-color:var(--go);color:#06251a;opacity:1}
+#answers button.wrong{background:var(--bad);border-color:var(--bad);color:#2d0409;opacity:1;animation:shake .35s}
+#answers button.gone{visibility:hidden}
+#msg{min-height:1.6em;font-weight:600;margin:12px 0 4px}
+@keyframes shake{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+.pop{animation:pop .4s}@keyframes pop{50%{transform:scale(1.03)}}
+#big{font:800 3.4rem var(--disp);color:var(--sun);font-variant-numeric:tabular-nums}
+#review li{margin-bottom:10px;color:var(--mute)}#review b{color:var(--go);display:block}
+#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<main>
+<section id="home" class="stack">
+  <div class="row between"><h1>Peak Quiz</h1><button id="mute">Sound on</button></div>
+  <p>Every right answer takes your climber one step higher. Answer fast for bonus points, and chain answers to multiply your score.</p>
+  <label class="row"><input type="checkbox" id="endless"> <strong>Endless mode:</strong> unlimited questions until your lives run out</label>
+  <div id="levels" class="stack"></div>
+  <p>Lifelines, once per climb (refilled every 10 correct answers in Endless): 50:50, +10 seconds and Swap question. Keys 1–4 answer, Enter continues.</p>
+</section>
+
+<section id="game" hidden>
+  <div class="row between"><button id="quit">Quit</button><strong id="where"></strong></div>
+  <svg id="mountain" viewBox="0 0 600 220" role="img" aria-label="Climb progress">
+    <circle cx="520" cy="42" r="18" fill="#ffc53d"/>
+    <path d="M0 220 L110 110 L170 160 L260 90 L340 220Z" fill="#2c3d78"/>
+    <path d="M60 220 L420 28 L600 220Z" fill="#5468b0"/>
+    <path d="M420 28 L370 55 L392 66 L410 54 L430 70 L446 56Z" fill="#f3f6ff"/>
+    <path d="M90 210 L420 28" stroke="#f3f6ff" stroke-width="2" stroke-dasharray="3 7" fill="none"/>
+    <path d="M420 28 V6 L446 13 L420 20" stroke="#f3f6ff" stroke-width="2" fill="#ff6b7a"/>
+    <g id="camps"></g>
+    <g id="climber"><circle r="11" fill="#ffc53d" stroke="#101a3a" stroke-width="3"/><circle cy="-15" r="6" fill="#f3f6ff"/></g>
+  </svg>
+  <div class="row between hud"><span id="lives"></span><span id="streak"></span><span id="score"></span></div>
+  <div id="bar"><div id="fill"></div></div>
+  <div id="card">
+    <div class="row between"><span id="cat"></span><span id="secs"></span></div>
+    <h2 id="q"></h2>
+    <div id="answers"></div>
+    <div id="msg" aria-live="polite"></div>
+    <div class="row between">
+      <div class="row"><button id="half">50:50</button><button id="time">+10 sec</button><button id="swap">Swap</button></div>
+      <button id="next" hidden>Next question</button>
+    </div>
+  </div>
+</section>
+
+<section id="end" class="stack" hidden>
+  <h1 id="title"></h1>
+  <div id="big"></div>
+  <p id="stats"></p>
+  <div class="row"><button id="again">Climb again</button><button id="menu">Choose level</button></div>
+  <ul id="review"></ul>
+</section>
+</main>
+<canvas id="fx"></canvas>
+<script>
+/* Question format: "question|correct answer|wrong|wrong|wrong" */
+const BANK={
+easy:{
+Science:["Which planet is known as the Red Planet?|Mars|Venus|Jupiter|Mercury","What gas do plants absorb from the air?|Carbon dioxide|Oxygen|Nitrogen|Hydrogen","At sea level, water boils at what temperature?|100 °C|50 °C|90 °C|120 °C","Which organ pumps blood around the body?|Heart|Liver|Lungs|Kidney","What is the closest star to Earth?|The Sun|Sirius|Polaris|Vega","What is frozen water called?|Ice|Steam|Dew|Vapour","Which force pulls objects toward the ground?|Gravity|Friction|Magnetism|Tension","What do bees make?|Honey|Silk|Milk|Wool","How many senses are traditionally counted in humans?|5|3|4|7"],
+Geography:["What is the capital of Nepal?|Kathmandu|Pokhara|Biratnagar|Lalitpur","Which is the largest ocean?|Pacific|Atlantic|Indian|Arctic","What is the capital of France?|Paris|Rome|Madrid|Berlin","Mount Everest is part of which mountain range?|Himalayas|Alps|Andes|Rockies","In which country are the pyramids of Giza?|Egypt|Mexico|Peru|Iraq","What is the capital of Japan?|Tokyo|Kyoto|Osaka|Seoul","How many continents are there in the common seven-continent model?|7|5|6|8","Which country is famous for kangaroos?|Australia|India|Brazil|Canada","What is the capital of India?|New Delhi|Mumbai|Kolkata|Chennai"],
+Maths:["What is 7 × 8?|56|54|64|48","How many sides does a triangle have?|3|4|5|6","What is 100 − 37?|63|73|67|57","What is half of 90?|45|40|50|35","How many minutes are in one hour?|60|100|30|90","What is 12 + 29?|41|39|42|31","Which is an even number?|18|7|21|33","How many degrees are in a right angle?|90|45|180|360","What is 81 ÷ 9?|9|8|7|11"],
+Animals:["Which is the largest animal alive?|Blue whale|Elephant|Giraffe|White shark","Which animal is called the king of the jungle?|Lion|Tiger|Bear|Wolf","What is a baby dog called?|Puppy|Kitten|Calf|Cub","How many legs does a spider have?|8|6|10|12","Which bird is well known for copying human speech?|Parrot|Eagle|Owl|Penguin","Which is the tallest land animal?|Giraffe|Camel|Elephant|Horse","What does a caterpillar turn into?|Butterfly or moth|Beetle|Dragonfly|Spider","Which of these animals is a mammal?|Dolphin|Shark|Trout|Octopus","Which animal is famous for black and white stripes?|Zebra|Leopard|Deer|Fox"],
+General:["How many colours are usually named in a rainbow?|7|5|6|9","How many days are in a leap year?|366|365|364|360","Which colour do you get by mixing blue and yellow?|Green|Purple|Orange|Brown","How many letters are in the English alphabet?|26|24|25|28","Which month has the fewest days?|February|April|June|November","How many players from one football team are on the pitch at kick-off?|11|9|10|12","Which device is used to tell the time?|Clock|Compass|Thermometer|Scale","What is the opposite of 'ancient'?|Modern|Old|Historic|Antique","In which direction does the Sun rise?|East|West|North|South"]},
+medium:{
+Science:["What is the chemical symbol for gold?|Au|Ag|Gd|Go","What is the most abundant gas in Earth's atmosphere?|Nitrogen|Oxygen|Argon|Carbon dioxide","Which part of a cell is called its powerhouse?|Mitochondrion|Nucleus|Ribosome|Golgi body","What is the SI unit of force?|Newton|Joule|Watt|Pascal","How many bones does a typical adult human have?|206|186|226|306","Which vitamin does skin make in sunlight?|Vitamin D|Vitamin A|Vitamin C|Vitamin K","Which planet has the most prominent ring system?|Saturn|Uranus|Neptune|Jupiter","What is the pH of pure water at 25 °C?|7|0|1|14","Which blood cells carry oxygen?|Red blood cells|White blood cells|Platelets|Plasma cells"],
+Geography:["What is the capital of Canada?|Ottawa|Toronto|Vancouver|Montreal","Which is the smallest country by area?|Vatican City|Monaco|San Marino|Maldives","What is the capital of Australia?|Canberra|Sydney|Melbourne|Perth","Which river flows through London?|Thames|Seine|Danube|Rhine","Which is the largest hot desert?|Sahara|Gobi|Kalahari|Thar","In which country is Machu Picchu?|Peru|Chile|Bolivia|Mexico","Lumbini is known as the birthplace of whom?|Gautama Buddha|Mahavira|Ashoka|Guru Nanak","Which country has the city of Istanbul?|Turkey|Greece|Iran|Egypt","Which is the deepest ocean trench?|Mariana Trench|Tonga Trench|Java Trench|Puerto Rico Trench"],
+History:["In which year did World War II end?|1945|1939|1942|1950","Who was the first person to walk on the Moon?|Neil Armstrong|Buzz Aldrin|Yuri Gagarin|Michael Collins","Who painted the Mona Lisa?|Leonardo da Vinci|Michelangelo|Raphael|Donatello","Who first summited Everest with Edmund Hillary in 1953?|Tenzing Norgay|Ang Rita|Apa Sherpa|Babu Chiri","In which year did the Titanic sink?|1912|1905|1918|1923","Which ancient people built the Colosseum?|Romans|Greeks|Persians|Egyptians","Who was the first President of the United States?|George Washington|John Adams|Thomas Jefferson|Abraham Lincoln","The Great Wall is found in which country?|China|Mongolia|Japan|Korea","Who is credited with the theory of evolution by natural selection alongside Wallace?|Charles Darwin|Gregor Mendel|Louis Pasteur|Isaac Newton"],
+Technology:["What does CPU stand for?|Central Processing Unit|Computer Personal Unit|Central Program Utility|Core Processing Utility","What does HTML stand for?|HyperText Markup Language|HighText Machine Language|Hyper Transfer Markup Link|Home Tool Markup Language","Who is credited with inventing the World Wide Web?|Tim Berners-Lee|Bill Gates|Steve Jobs|Alan Turing","How many bits are in one byte?|8|4|16|32","Which company created the Android-based Pixel phones?|Google|Apple|Nokia|Sony","Which of these is a programming language?|Python|Photoshop|Chrome|Linux","What does RAM stand for?|Random Access Memory|Read Active Memory|Rapid Action Module|Run All Memory","Which key combination usually copies text in Windows?|Ctrl + C|Ctrl + V|Ctrl + X|Ctrl + Z","What does URL stand for?|Uniform Resource Locator|Universal Read Link|Unified Routing Line|User Reference List"],
+Maths:["What is 15% of 200?|30|15|25|35","What is the square root of 144?|12|14|11|16","Which of these is a prime number?|29|27|33|39","How many sides does a hexagon have?|6|5|7|8","If 3x + 5 = 20, what is x?|5|3|7|15","What is the sum of angles in a triangle?|180°|90°|270°|360°","What is 2 to the power of 6?|64|32|12|36","What is the Roman numeral L?|50|100|500|5","What is the average of 4, 8 and 12?|8|6|9|12"]},
+hard:{
+Science:["What is the chemical symbol for tungsten?|W|Tu|Tg|Tn","Which particle has no electric charge?|Neutron|Proton|Electron|Positron","What is the hardest naturally occurring mineral on the Mohs scale?|Diamond|Corundum|Topaz|Quartz","Which organelle carries out photosynthesis?|Chloroplast|Lysosome|Vacuole|Centriole","What is the approximate speed of light in a vacuum?|300,000 km/s|150,000 km/s|30,000 km/s|3,000,000 km/s","Which element has atomic number 26?|Iron|Copper|Nickel|Cobalt","Which planet has the shortest day?|Jupiter|Earth|Mercury|Mars","What is absolute zero in Celsius?|−273.15 °C|−100 °C|−373.15 °C|−212 °C","Which hormone lowers blood sugar?|Insulin|Glucagon|Adrenaline|Thyroxine"],
+Geography:["What is the capital of Mongolia?|Ulaanbaatar|Astana|Bishkek|Tashkent","Which is the deepest lake in the world?|Lake Baikal|Lake Tanganyika|Caspian Sea|Lake Superior","What is the world's second-highest mountain above sea level?|K2|Kangchenjunga|Lhotse|Makalu","Which African country was formerly called Abyssinia?|Ethiopia|Sudan|Ghana|Zimbabwe","Which strait separates Asia from North America?|Bering Strait|Strait of Malacca|Strait of Hormuz|Davis Strait","What is the capital of New Zealand?|Wellington|Auckland|Christchurch|Hamilton","Which South American country has two coastlines, Pacific and Caribbean?|Colombia|Peru|Ecuador|Venezuela","Which river passes through the most national capitals?|Danube|Nile|Rhine|Amazon","Which of these countries is landlocked?|Bolivia|Uruguay|Vietnam|Oman"],
+History:["In which year did the Berlin Wall fall?|1989|1985|1991|1993","Who unified Nepal in the 18th century?|Prithvi Narayan Shah|Jung Bahadur Rana|Bhimsen Thapa|Tribhuvan","The Magna Carta was sealed in which year?|1215|1066|1415|1492","Who was the first woman to win a Nobel Prize?|Marie Curie|Rosalind Franklin|Bertha von Suttner|Ada Lovelace","Which empire had its capital at Constantinople before 1453?|Byzantine|Mughal|Mongol|Aztec","In which year did the French Revolution begin?|1789|1776|1804|1815","Who was the first human in space?|Yuri Gagarin|Alan Shepard|John Glenn|Valentina Tereshkova","The Treaty of Sugauli was signed between Nepal and whom?|British East India Company|Qing China|Kingdom of Sikkim|Tibet","Which civilisation used quipu knotted cords for records?|Inca|Maya|Sumerian|Phoenician"],
+Technology:["What is the time complexity of binary search?|O(log n)|O(n)|O(n log n)|O(1)","Which data structure works first in, first out?|Queue|Stack|Tree|Heap","What is the default port for HTTPS?|443|80|21|25","What does DNS mainly do?|Maps domain names to IP addresses|Encrypts web pages|Stores browser cookies|Blocks viruses","What is binary 1010 in decimal?|10|8|12|5","Who is often regarded as the first computer programmer?|Ada Lovelace|Grace Hopper|Charles Babbage|John von Neumann","Which HTML5 element is used for drawing with JavaScript?|canvas|figure|draw|paint","What does SQL stand for?|Structured Query Language|Simple Question Logic|System Quality Level|Sequential Query List","How many bits are in an IPv6 address?|128|32|64|256"],
+Maths:["What is the derivative of x²?|2x|x|x³/3|2","What is the value of 7 factorial?|5040|720|2520|40320","What is the next prime after 89?|97|91|93|95","How many faces does a regular icosahedron have?|20|12|8|30","What is log base 2 of 1024?|10|8|12|32","A triangle with legs 8 and 15 has what hypotenuse, if right-angled?|17|19|21|23","What is the sum of the whole numbers from 1 to 100?|5050|5000|5500|10100","What is the probability of two heads in two fair coin tosses?|1/4|1/2|1/3|3/4","What is 17 × 24?|408|398|418|384"]}};
+
+/* Extra questions built from fact tables: "item:answer" */
+const CAPITALS={
+easy:"Nepal:Kathmandu,India:New Delhi,France:Paris,Japan:Tokyo,Italy:Rome,Spain:Madrid,Germany:Berlin,China:Beijing,Russia:Moscow,Egypt:Cairo,the United Kingdom:London,the United States:Washington, D.C.,Thailand:Bangkok,South Korea:Seoul,Greece:Athens,Bangladesh:Dhaka,Pakistan:Islamabad,Portugal:Lisbon,Austria:Vienna,Ireland:Dublin,Cuba:Havana,Peru:Lima,Iran:Tehran,Iraq:Baghdad,Qatar:Doha",
+medium:"Canada:Ottawa,Australia:Canberra,Brazil:Brasília,Argentina:Buenos Aires,Mexico:Mexico City,Norway:Oslo,Sweden:Stockholm,Finland:Helsinki,Denmark:Copenhagen,Poland:Warsaw,Hungary:Budapest,the Czech Republic:Prague,Belgium:Brussels,the Netherlands:Amsterdam,Kenya:Nairobi,Saudi Arabia:Riyadh,Vietnam:Hanoi,the Philippines:Manila,Bhutan:Thimphu,Afghanistan:Kabul,Chile:Santiago,Colombia:Bogotá,Ethiopia:Addis Ababa,Jordan:Amman,Lebanon:Beirut",
+hard:"Mongolia:Ulaanbaatar,New Zealand:Wellington,Uzbekistan:Tashkent,Kyrgyzstan:Bishkek,Tajikistan:Dushanbe,Turkmenistan:Ashgabat,Azerbaijan:Baku,Armenia:Yerevan,Latvia:Riga,Lithuania:Vilnius,Estonia:Tallinn,Slovenia:Ljubljana,Slovakia:Bratislava,Iceland:Reykjavík,Uruguay:Montevideo,Paraguay:Asunción,Ecuador:Quito,Namibia:Windhoek,Botswana:Gaborone,Madagascar:Antananarivo,Burkina Faso:Ouagadougou,Laos:Vientiane,Brunei:Bandar Seri Begawan,Suriname:Paramaribo,Fiji:Suva"};
+const SYMBOLS={
+easy:"hydrogen:H,oxygen:O,carbon:C,nitrogen:N,helium:He,gold:Au,silver:Ag,iron:Fe,calcium:Ca,aluminium:Al",
+medium:"sodium:Na,potassium:K,copper:Cu,zinc:Zn,lead:Pb,tin:Sn,mercury:Hg,magnesium:Mg,chlorine:Cl,silicon:Si,phosphorus:P,sulfur:S,neon:Ne,nickel:Ni,uranium:U",
+hard:"tungsten:W,antimony:Sb,manganese:Mn,molybdenum:Mo,palladium:Pd,platinum:Pt,bismuth:Bi,strontium:Sr,barium:Ba,cobalt:Co,chromium:Cr,titanium:Ti,vanadium:V,cadmium:Cd,xenon:Xe,krypton:Kr,iridium:Ir,thorium:Th,zirconium:Zr,gallium:Ga"};
+/* split on commas that start a new "item:answer" pair */
+const pairs=t=>t.split(/,(?=[^,]*:)/).map(x=>x.split(":"));
+function factQuestions(table,cat,ask,k){
+  const all=Object.values(table).flatMap(pairs).map(x=>x[1]);
+  return pairs(table[k]).map(([item,a])=>({cat,q:ask(item),a,w:shuffle(all.filter(v=>v!==a)).slice(0,3)}));
+}
+const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+function mathQuestion(k){
+  const a=rnd(2,12),b=rnd(2,12),c=rnd(2,9),x=rnd(11,49),y=rnd(11,29);
+  const types={
+    easy:[[`${x} + ${y}`,x+y],[`${x+y} − ${y}`,x],[`${a} × ${b}`,a*b],[`${a*c} ÷ ${c}`,a]],
+    medium:[[`${y} × ${c}`,y*c],[`${a} + ${b} × ${c}`,a+b*c],[`${c*10}% of ${x*10}`,c*x],[`x, if ${c}x + ${a} = ${c*b+a}`,b]],
+    hard:[[`${x} × ${y}`,x*y],[`${x+20}² − ${y}²`,(x+20)**2-y*y],[`(${x} + ${y}) × ${c} − ${a}`,(x+y)*c-a],[`the next number: ${a}, ${a+c}, ${a+3*c}, ${a+6*c}, …`,a+10*c]]
+  }[k];
+  const [text,ans]=types[rnd(0,types.length-1)],wrong=new Set();
+  while(wrong.size<3){const v=ans+[-10,-3,-2,-1,1,2,3,10][rnd(0,7)];if(v>=0&&v!==ans)wrong.add(v)}
+  return{cat:"Quick maths",q:`What is ${text}?`,a:String(ans),w:[...wrong].map(String)};
+}
+/* one shuffled pass through every fact question, with a fresh maths sum after every four */
+function buildDeck(k){
+  const written=Object.entries(BANK[k]).flatMap(([cat,list])=>list.map(t=>{const[q,a,...w]=t.split("|");return{cat,q,a,w}}));
+  const seen=new Set(written.map(c=>c.q));
+  const extra=[...factQuestions(CAPITALS,"Capitals",n=>`What is the capital of ${n}?`,k),...factQuestions(SYMBOLS,"Elements",n=>`What is the chemical symbol for ${n}?`,k)].filter(c=>!seen.has(c.q));
+  return shuffle([...written,...extra]).flatMap((c,i)=>i%4===3?[c,mathQuestion(k)]:[c]);
+}
+
+const LEVELS={
+easy:{name:"Easy",place:"Foothill trail",n:10,secs:25,lives:4,pts:100,colour:"#3ddc97"},
+medium:{name:"Medium",place:"Ridge route",n:12,secs:20,lives:3,pts:200,colour:"#ffc53d"},
+hard:{name:"Hard",place:"Death zone",n:15,secs:15,lives:2,pts:300,colour:"#ff6b7a"}};
+
+const $=id=>document.getElementById(id);
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const store={get(k){try{return +localStorage.getItem(k)||0}catch(e){return 0}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let S=null,level="easy",muted=false,audio=null,last=0;
+
+function beep(notes,type="triangle"){
+  if(muted)return;
+  try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();
+    notes.forEach((f,i)=>{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+i*.1;
+      o.type=type;o.frequency.value=f;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+.18);
+      o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.2)})}catch(e){}
+}
+function show(id){["home","game","end"].forEach(s=>$(s).hidden=s!==id);window.scrollTo(0,0)}
+function home(){
+  S=null;$("levels").innerHTML="";
+  for(const[k,L]of Object.entries(LEVELS)){
+    const b=document.createElement("button");b.className="level";b.style.borderLeftColor=L.colour;
+    const end=$("endless").checked;
+    b.innerHTML=`<b>${L.name}</b><span>${L.place}: ${end?"unlimited":L.n} questions, ${L.secs}s each, ${L.lives} lives</span><em>Best ${store.get("peak-"+k+(end?"-endless":""))}</em>`;
+    b.onclick=()=>start(k);$("levels").append(b);
+  }
+  show("home");
+}
+function start(k){
+  level=k;const L=LEVELS[k];
+  const deck=buildDeck(k),endless=$("endless").checked;
+  S={L,endless,deck,i:0,right:0,score:0,streak:0,best:0,lives:L.lives,missed:[],used:{},done:false,t:L.secs};
+  $("where").textContent=L.place+(endless?" · Endless":"");
+  $("camps").innerHTML=Array.from({length:L.n},(_, i)=>{const p=spot(i+1);return`<circle cx="${p.x}" cy="${p.y}" r="3.5" fill="#f3f6ff"/>`}).join("");
+  show("game");beep([392,523,659]);ask();
+}
+function spot(step){const f=step/S.L.n;return{x:90+330*f,y:210-182*f}}
+function hud(){
+  $("lives").textContent="♥".repeat(S.lives)+"♡".repeat(S.L.lives-S.lives);
+  $("streak").textContent=S.streak>1?`Streak ${S.streak} (×${mult()})`:`Step ${S.right}${S.endless?"":"/"+S.L.n}`;
+  $("score").textContent=S.score+" pts";
+  const p=spot(S.endless&&S.right?(S.right-1)%S.L.n+1:S.right);$("climber").style.transform=`translate(${p.x}px,${p.y}px)`;
+}
+const mult=()=>S.streak>=6?3:S.streak>=3?2:1;
+function ask(){
+  if(S.i>=S.deck.length)S.deck.push(...buildDeck(level));
+  const c=S.deck[S.i];S.cur=c;S.done=false;S.t=S.L.secs;
+  $("cat").textContent=`${c.cat}, question ${answered()+1}${S.endless?"":" of "+S.L.n}`;
+  $("q").textContent=c.q;$("msg").textContent="";$("next").hidden=true;
+  $("answers").innerHTML="";
+  shuffle([c.a,...c.w]).forEach((t,i)=>{const b=document.createElement("button");b.textContent=`${i+1}. ${t}`;b.dataset.v=t;b.onclick=()=>answer(b);$("answers").append(b)});
+  for(const id of["half","time","swap"])$(id).disabled=!!S.used[id];
+  $("card").classList.remove("pop");void $("card").offsetWidth;$("card").classList.add("pop");
+  hud();draw();last=performance.now();
+}
+function draw(){
+  $("fill").style.width=Math.min(100,S.t/S.L.secs*100)+"%";
+  $("fill").style.background=S.t<=5?"var(--bad)":"var(--go)";
+  $("secs").textContent=Math.ceil(S.t)+"s";
+}
+setInterval(()=>{
+  const now=performance.now(),dt=Math.min(.5,(now-last)/1000);last=now;
+  if(!S||S.done||$("game").hidden||document.hidden)return;
+  const before=Math.ceil(S.t);S.t=Math.max(0,S.t-dt);draw();
+  if(Math.ceil(S.t)<before&&S.t<=5&&S.t>0)beep([880],"square");
+  if(!S.t)answer(null);
+},100);
+function answer(btn){
+  if(!S||S.done)return;S.done=true;
+  const ok=btn&&btn.dataset.v===S.cur.a;
+  for(const b of $("answers").children){b.disabled=true;if(b.dataset.v===S.cur.a){b.classList.add("right");b.classList.remove("gone")}}
+  if(ok){
+    S.streak++;S.best=Math.max(S.best,S.streak);S.right++;
+    const gain=(S.L.pts+Math.round(Math.min(S.t,S.L.secs)/S.L.secs*S.L.pts/2))*mult();S.score+=gain;
+    $("msg").textContent=`${["Nice step!","Great grip!","Keep climbing!","Superb!"][Math.random()*4|0]} +${gain}`;
+    beep([523,659,784]);if(S.streak%3===0){burst(60);$("msg").textContent+=` · ${S.streak} in a row!`}
+    if(S.endless&&S.right%10===0){S.used={};$("msg").textContent+=" · Lifelines refilled!"}
+  }else{
+    if(btn)btn.classList.add("wrong");S.streak=0;S.lives--;S.missed.push(S.cur);
+    $("msg").textContent=btn?`Slipped! The answer is ${S.cur.a}.`:`Time's up! The answer is ${S.cur.a}.`;
+    beep([220,160],"sawtooth");
+  }
+  for(const id of["half","time","swap"])$(id).disabled=true;
+  hud();
+  $("next").textContent=over()?"See results":"Next question";
+  $("next").hidden=false;$("next").focus({preventScroll:true});
+}
+const answered=()=>S.right+S.missed.length;
+const over=()=>S.lives<=0||(!S.endless&&answered()>=S.L.n);
+function next(){
+  if(!S||!S.done)return;
+  if(over())return finish();
+  S.i++;ask();
+}
+function finish(){
+  const summit=!S.endless&&S.lives>0,total=answered(),key="peak-"+level+(S.endless?"-endless":""),old=store.get(key);
+  if(S.score>old)store.set(key,S.score);
+  const acc=Math.round(S.right/total*100);
+  $("title").textContent=S.endless?`You climbed ${S.right} steps`:!summit?"Out of lives":acc===100?"Perfect summit!":"Summit reached!";
+  $("big").textContent=S.score+" pts";
+  $("stats").textContent=`${S.right} of ${total} correct (${acc}%). Longest streak: ${S.best}.${S.score>old?" New best score!":""}`;
+  $("review").innerHTML="";
+  S.missed.forEach(m=>{const li=document.createElement("li"),b=document.createElement("b");li.textContent=m.q;b.textContent=m.a;li.append(b);$("review").append(li)});
+  show("end");if(summit){burst(220);beep([523,659,784,1047,784,1047])}
+}
+$("half").onclick=()=>{S.used.half=true;$("half").disabled=true;
+  shuffle([...$("answers").children].filter(b=>b.dataset.v!==S.cur.a)).slice(0,2).forEach(b=>{b.classList.add("gone");b.disabled=true})};
+$("time").onclick=()=>{S.used.time=true;$("time").disabled=true;S.t+=10;draw()};
+$("swap").onclick=()=>{S.used.swap=true;S.i++;ask()};
+$("next").onclick=next;
+$("endless").onchange=home;
+$("again").onclick=()=>start(level);
+$("menu").onclick=home;
+let armed=0;
+$("quit").onclick=()=>{if(Date.now()-armed<2500){armed=0;$("quit").textContent="Quit";S.endless&&answered()?finish():home()}else{armed=Date.now();$("quit").textContent="Tap again to quit";setTimeout(()=>$("quit").textContent="Quit",2500)}};
+$("mute").onclick=()=>{muted=!muted;$("mute").textContent=muted?"Sound off":"Sound on"};
+addEventListener("keydown",e=>{
+  if(!S||$("game").hidden||e.repeat)return;
+  if(!S.done&&/^[1-4]$/.test(e.key)){const b=$("answers").children[e.key-1];if(b&&!b.disabled)answer(b)}
+  else if(S.done&&e.key==="Enter"){e.preventDefault();next()}
+});
+
+const cv=$("fx"),cx=cv.getContext("2d");let bits=[];
+function burst(n){
+  if(matchMedia("(prefers-reduced-motion:reduce)").matches)return;
+  cv.width=innerWidth;cv.height=innerHeight;const idle=!bits.length;
+  for(let i=0;i<n;i++)bits.push({x:innerWidth/2,y:innerHeight/3,vx:(Math.random()-.5)*12,vy:-Math.random()*10,c:["#ffc53d","#3ddc97","#ff6b7a","#f3f6ff"][i%4],life:90});
+  if(idle)requestAnimationFrame(rain);
+}
+function rain(){
+  cx.clearRect(0,0,cv.width,cv.height);
+  bits=bits.filter(b=>b.life-->0);
+  for(const b of bits){b.x+=b.vx;b.y+=b.vy;b.vy+=.3;cx.fillStyle=b.c;cx.fillRect(b.x,b.y,7,7)}
+  if(bits.length)requestAnimationFrame(rain);
+}
+home();
+</script>
+</html>
